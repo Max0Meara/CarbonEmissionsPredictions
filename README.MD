@@ -37,7 +37,7 @@ Currently I am planning to use both websites to download the data in xlsx format
 | Data Collection and Proposal | Fit data for models | Week 1|
 | Clustering: | Run k-means on 24-hour daily intensity curves to find trends in day "types". | Week 2 |
 | SVD: | Factor a day x hour matrix to see which few patterns explain most days. | Week 3-4 (in time for check in) |
-| Classification: | Predict whether the next hour will be "clean" (below an emissions threshold), comparing trees, Naive Bayes, and SVMs. | Week 5 |
+| Classification: | Predict whether the next day at noon will be "clean" (below an emissions threshold), comparing trees, Naive Bayes, and SVMs. | Week 5 |
 | Neural Network Regression (main model): | Predict carbon intensity directly with linear models. | Week 6-7 |
 | Neural Network Evaluation | Finalize model accuracy and output | Week 8-9 (in time for check in) |ß
 | Final Write Up and Visualizations | Complete project | Week 10 |
@@ -171,6 +171,8 @@ This graph shows the weight (loading) each principal component puts on each hour
 
 ## November Check In
 
+### 3D PCA
+
 During my October check-in, it was recommended that I plot 3D PCA to show more variance so I made a 3D HTML plot. I can't embedded the file into this MD as Github does not permit it but it's listed in the figures folder in the HTML folder. Below is an image of the HTML file rendered:
 
 ![3D PCA](figures/HTML/3d_plot.png)
@@ -178,4 +180,5 @@ During my October check-in, it was recommended that I plot 3D PCA to show more v
 - From the graph we can see that PC3 only adds 2% of variance. So PC1–PC3 explain about 96%.
 
 - The graph also allows you hover over any point to see the exact date, hour, and intensity. Which makes identifying the type 5 spike days and the odd-shaped outlier days easy.
+
 
