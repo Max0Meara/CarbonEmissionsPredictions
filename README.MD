@@ -182,3 +182,14 @@ During my October check-in, it was recommended that I plot 3D PCA to show more v
 - The graph also allows you hover over any point to see the exact date, hour, and intensity. Which makes identifying the type 5 spike days and the odd-shaped outlier days easy.
 
 
+regressor
+
+justify 25%
+
+Stronger Models
+
+XGBoost
+
+RNN
+
+LSTM

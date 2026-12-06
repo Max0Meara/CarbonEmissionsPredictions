@@ -4,6 +4,11 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from sklearn.metrics import classification_report, f1_score, PrecisionRecallDisplay, precision_score, recall_score, precision_recall_curve, average_precision_score
 from sklearn.tree import DecisionTreeClassifier
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.metrics import (average_precision_score, f1_score, precision_recall_curve,
+                             precision_score, recall_score)
+
 
 ROOT = Path(__file__).resolve().parent.parent
 df = pd.read_csv(ROOT / "data/processed/hourly.csv", parse_dates=["period_utc"], index_col="period_utc")
@@ -88,12 +93,11 @@ print(classification_report(y_te, tree.predict(X_te), digits=3))
 # Baseline: same hour 2 days earlier	0.471
 # Decision tree	0.594
 
-# NOTE: Accuracy is misleading here as the tree's accuracy is 0.768. But A model that always predicts "dirty (0)" would score 6733 / 8676 = 0.776, which is higher.
+# Accuracy is misleading here as the tree's accuracy is 0.768. But A model that always predicts "dirty (0)" would score 6733 / 8676 = 0.776, which is higher.
 
-# NOTE: The tree flags too many hours as clean (low precision, high recall).
+# The tree flags too many hours as clean (low precision, high recall).
 # Recall 0.76: it catches about three quarters of the truly clean hours.
 # Precision 0.49: when it predicts "clean," it's right about half the time.
-# This comes from class_weight="balanced", which pushes the model to catch the rarer clean class even at the cost of false alarms.
 
 FIG = ROOT / "figures"
 FIG.mkdir(exist_ok=True)
@@ -187,5 +191,204 @@ print(classification_report(y_te, pred, digits=3))
 # I'm choosing 60% precision and 39% recall as the primary goal is to ensure actions taken to reduce emissions are accurate. More false positives lead to financial waste and increase in carbon emmisions and intensity because if an hour is labeled clean some source could increase their demand to meet supply but if it's incorect then it may need fuel plants to burn more carbon to make up the difference
 
 
-# _________________________________
+# ---------- Naive Bayes ----------
+from sklearn.naive_bayes import GaussianNB
 
+
+def pick_threshold(scores, y_true, target):
+    """Highest-recall threshold whose precision on validation data is >= target."""
+    p, r, t = precision_recall_curve(y_true, scores)
+    p, r = p[:-1], r[:-1]  # align with thresholds
+    ok = p >= target
+    if not ok.any():
+        raise ValueError(f"precision {target:.2f} not reachable (max {p.max():.2f}); lower TARGET")
+    i = np.flatnonzero(ok)[r[ok].argmax()]
+    return t[i], p[i], r[i]
+
+
+# 1. Train on 2023, choose the threshold on 2024 (validation)
+nb_val = GaussianNB().fit(fit[cols], fit["y"])
+val_scores = nb_val.predict_proba(val[cols])[:, 1]
+nb_t, vp, vr = pick_threshold(val_scores, val["y"], TARGET)
+print("NAIVE BAYES: \n")
+print(f"\nNaive Bayes | validation AP {average_precision_score(val['y'], val_scores):.3f} | "
+      f"threshold {nb_t:.4f}: val precision {vp:.2f}, recall {vr:.2f}")
+
+# 2. Retrain on 2023-24, evaluate once on 2025
+nb = GaussianNB().fit(X_tr, y_tr)
+nb_scores = nb.predict_proba(X_te)[:, 1]
+print(f"Naive Bayes test AP: {average_precision_score(y_te, nb_scores):.3f}")
+print("default threshold (0.5):")
+print(classification_report(y_te, nb.predict(X_te), digits=3))
+print(f"tuned threshold ({nb_t:.4f}):")
+print(classification_report(y_te, (nb_scores >= nb_t).astype(int), digits=3))
+
+# Naive Bayes | validation AP 0.744 | threshold 0.2851: val precision 0.60, recall 0.88
+# Naive Bayes test AP: 0.633
+# default threshold (0.5):
+#               precision    recall  f1-score   support
+
+#            0      0.915     0.813     0.861      6733
+#            1      0.533     0.738     0.619      1943
+
+#     accuracy                          0.796      8676
+#    macro avg      0.724     0.776     0.740      8676
+# weighted avg      0.829     0.796     0.807      8676
+
+#         Model | Test AP | Precision at 0.5 | Recall at 0.5
+# Decision tree	| 0.57    | 0.488            | 0.758
+# Naive Bayes   | 0.633   | 0.533            | 0.738
+
+# tuned threshold (0.2851):
+#               precision    recall  f1-score   support
+
+#            0      0.929     0.748     0.829      6733
+#            1      0.479     0.802     0.599      1943
+
+#     accuracy                          0.760      8676
+#    macro avg      0.704     0.775     0.714      8676
+# weighted avg      0.828     0.760     0.777      8676
+
+# The goal of tuning was 60% precision. The tuned model gave 47.9%, which misses the target and is worse than the untuned 0.5 model. It traded precision for recall
+
+#                       precision    recall
+# tuned decision tree:  0.601     0.389
+# tuned NB :            0.479     0.802
+
+
+# 	                | Validation (2024) |	Test (2025)
+# AP	                        | 0.744	| 0.633
+# Precision at tuned threshold	| 0.60	| 0.479
+
+# NB found 2024 easy (validation AP 0.744). On 2024, it could lower the cutoff to 0.285 and still hit 60% precision, which bought extra recall for free. 2025 was harder, so the same low cutoff let in many more false "clean" calls. The tuning was correct for 2024, but 2024 wasn't representative of 2025.
+
+# At the default, NB beats the tree with higher precision at about the same recall, and a higher AP overall. Correlated features can cause the same evidence to get over counted and NB becomes overconfident
+
+# The three lag features (ci_lag48, ci_lag168, ci_mean24_lag48) are strongly correlated, so that assumption is clearly broken.
+
+# Learned:
+# 1. A model can perform well even when its probabilities are wrong. (strongly correlated)
+# 2. A threshold chosen in one year didn't hold up in the next.
+
+
+# ---------- SVM  ----------
+from sklearn.svm import LinearSVC
+
+svm = make_pipeline(StandardScaler(), LinearSVC(class_weight="balanced", random_state=0)).fit(X_tr, y_tr)
+svm_scores = svm.decision_function(X_te)
+print(f"\nLinear SVM test AP: {average_precision_score(y_te, svm_scores):.3f}")
+print(classification_report(y_te, svm.predict(X_te), digits=3))
+
+# Linear SVM test AP: 0.726
+#               precision    recall  f1-score   support
+
+#            0      0.953     0.767     0.850      6733
+#            1      0.518     0.869     0.649      1943
+
+#     accuracy                          0.790      8676
+#    macro avg      0.736     0.818     0.750      8676
+# weighted avg      0.856     0.790     0.805      8676
+
+# Learned:
+# a straight-line decision boundary (on scaled features) captured more signal than either nonlinear model. That suggests the relationship is mostly additive.
+
+
+#        Model	                | Test AP |	Precision |	Recall | F1
+# Persistence baseline (lag48)	|   -     | 0.47. | 0.47  | 0.471
+# Decision tree (depth 6)       |	0.570 |	0.488 |	0.758 |	0.594
+# Tuned Decision tree           | 0.555   | 0.601 | 0.389 | 0.472 
+# Naive Bayes default           | 0.633   |	0.533 |	0.738 |	0.619
+# Linear SVM                    |	0.726 |	0.518 |	0.869 |	0.649
+# 
+
+# ---------- Plotting ----------
+
+
+ROOT = Path(__file__).resolve().parent.parent
+FIG = ROOT / "figures"
+FIG.mkdir(exist_ok=True)
+
+# name -> (scores on the test set, default predictions, tuned predictions or None)
+models = {
+    "Decision tree": (tree.predict_proba(X_te)[:, 1], tree.predict(X_te),
+                      (tree.predict_proba(X_te)[:, 1] >= best_t).astype(int)),
+    "Naive Bayes": (nb_scores, nb.predict(X_te), (nb_scores >= nb_t).astype(int)),
+    "Linear SVM": (svm.decision_function(X_te), svm.predict(X_te), None),
+}
+baselines = {
+    "Baseline: 2 days earlier": (te["ci_lag48"] < threshold).astype(int),
+    "Baseline: 1 week earlier": (te["ci_lag168"] < threshold).astype(int),
+}
+colors = dict(zip(models, ["tab:green", "tab:purple", "tab:red"]))
+
+
+def metrics(pred):
+    return {"Precision": precision_score(y_te, pred), "Recall": recall_score(y_te, pred),
+            "F1": f1_score(y_te, pred)}
+
+
+# Summary table (also saved for the README)
+rows = []
+for name, (scores, default, tuned) in models.items():
+    rows.append({"Model": name, "AP": average_precision_score(y_te, scores), **metrics(default)})
+    if tuned is not None:
+        rows.append({"Model": f"{name} (tuned)", "AP": float("nan"), **metrics(tuned)})
+for name, pred in baselines.items():
+    rows.append({"Model": name, "AP": float("nan"), **metrics(pred)})
+summary = pd.DataFrame(rows).set_index("Model").round(3)
+print("\n", summary)
+summary.to_csv(FIG / "model_comparison.csv")
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5.5), gridspec_kw={"width_ratios": [1, 1.2]})
+
+# Panel 1: precision-recall curves, with each model's operating points marked
+for name, (scores, default, tuned) in models.items():
+    p, r, _ = precision_recall_curve(y_te, scores)
+    ax1.step(r, p, where="post", color=colors[name],
+             label=f"{name} (AP = {average_precision_score(y_te, scores):.2f})")
+    m = metrics(default)
+    ax1.scatter(m["Recall"], m["Precision"], marker="*", s=220, color=colors[name],
+                edgecolor="black", zorder=4)
+    if tuned is not None:
+        m = metrics(tuned)
+        ax1.scatter(m["Recall"], m["Precision"], marker="D", s=70, color=colors[name],
+                    edgecolor="black", zorder=4)
+for (name, pred), marker in zip(baselines.items(), ["o", "s"]):
+    m = metrics(pred)
+    ax1.scatter(m["Recall"], m["Precision"], marker=marker, s=70, color="gray",
+                edgecolor="black", zorder=4, label=name)
+ax1.axhline(y_te.mean(), ls="--", c="gray", lw=1, label=f"Random ({y_te.mean():.0%} clean)")
+# Legend-only entries explaining the markers
+ax1.scatter([], [], marker="*", s=150, c="white", edgecolor="black", label="Default cutoff")
+ax1.scatter([], [], marker="D", s=50, c="white", edgecolor="black", label="Tuned cutoff (chosen on 2024)")
+ax1.set_xlabel("Recall (share of clean hours caught)")
+ax1.set_ylabel("Precision (share of 'clean' calls correct)")
+ax1.set_title("Precision vs. recall on 2025 test set")
+ax1.set_xlim(0, 1.02); ax1.set_ylim(0, 1.02)
+ax1.legend(fontsize=7.5, loc="upper right")
+
+# Panel 2: grouped bars for the headline metrics at the default cutoff
+names = list(models) + list(baselines)
+metric_names = ["AP", "Precision", "Recall", "F1"]
+bar_colors = [colors.get(n, "lightgray") for n in names]
+width = 0.8 / len(names)
+x = np.arange(len(metric_names))
+for i, name in enumerate(names):
+    vals = summary.loc[name, metric_names].to_numpy(dtype=float)
+    bars = ax2.bar(x + (i - (len(names) - 1) / 2) * width, np.nan_to_num(vals), width,
+                   color=bar_colors[i], edgecolor="black", lw=0.5, label=name,
+                   hatch="//" if name in baselines else None)
+    for b, v in zip(bars, vals):
+        if not np.isnan(v):
+            ax2.text(b.get_x() + b.get_width() / 2, v + 0.01, f"{v:.2f}", ha="center", fontsize=6.5)
+ax2.axhline(y_te.mean(), ls="--", c="gray", lw=1)
+ax2.set_xticks(x, metric_names)
+ax2.set_ylim(0, 1.05)
+ax2.set_ylabel("Score (clean class)")
+ax2.set_title("Headline metrics at default cutoff (AP not defined for fixed-rule baselines)")
+ax2.legend(fontsize=7.5, loc="upper left")
+
+fig.suptitle("Clean-hour classifiers vs. persistence baselines", fontsize=13)
+fig.tight_layout()
+fig.savefig(FIG / "model_comparison.png", dpi=150)
+print(f"saved {FIG / 'model_comparison.png'} and model_comparison.csv")
