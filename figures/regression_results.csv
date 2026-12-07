@@ -1,0 +1,5 @@
+Model,MAE,RMSE,Bias
+Baseline: same hour 2 days earlier,31.5,44.2,-0.6
+Baseline: latest value at issue,35.1,45.1,-12.6
+Ridge regression,22.1,29.6,12.7
+MLP (5-seed ensemble),18.7,26.5,5.8
