@@ -1,6 +1,6 @@
 """Every forecasting feature must be known at issue time (11 am local, the day before the target).
 
-The test changes every value that happens *after* the issue time and checks that the
+The test changes every value that happens after the issue time and checks that the
 features for the target day do not move. If a feature secretly used future data, it would.
 """
 import numpy as np
