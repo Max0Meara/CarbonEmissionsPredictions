@@ -3,4 +3,4 @@ data/raw
 __pycache__/
 *.pyc
 .venv/
-Makefile
+.DS_Store
