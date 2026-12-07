@@ -39,7 +39,7 @@ Currently I am planning to use both websites to download the data in xlsx format
 | SVD: | Factor a day x hour matrix to see which few patterns explain most days. | Week 3-4 (in time for check in) |
 | Classification: | Predict whether the next day at noon will be "clean" (below an emissions threshold), comparing trees, Naive Bayes, and SVMs. | Week 5 |
 | Neural Network Regression (main model): | Predict carbon intensity directly with linear models. | Week 6-7 |
-| Neural Network Evaluation | Finalize model accuracy and output | Week 8-9 (in time for check in) |ß
+| Neural Network Evaluation | Finalize model accuracy and output | Week 8-9 (in time for check in) |
 | Final Write Up and Visualizations | Complete project | Week 10 |
 
 ## October Check In

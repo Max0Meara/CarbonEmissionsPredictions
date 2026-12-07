@@ -14,6 +14,9 @@ ROOT = Path(__file__).resolve().parent.parent
 df = pd.read_csv(ROOT / "data/processed/hourly.csv", parse_dates=["period_utc"], index_col="period_utc")
 ci = df["carbon_intensity"]
 local = df.index.tz_convert("America/New_York") # convert timezone
+issue_local = (local.tz_localize(None).normalize() - pd.Timedelta(days=1)
+               + pd.Timedelta(hours=11)).tz_localize("America/New_York")
+issue_utc = issue_local.tz_convert("UTC")
 
 # Each time at noon "today", the model makes 24 predictions, one for each hour of tomorrow on the wether its a clean hour or dirty. 
 
@@ -54,6 +57,8 @@ for c in ["ne_temperature_2m", "ne_wind_speed_100m", "ne_shortwave_radiation"]:
 feat["ci_lag48"] = ci.shift(48)
 feat["ci_lag168"] = ci.shift(168)
 feat["ci_mean24_lag48"] = ci.rolling(24).mean().shift(48)
+feat["ci_at_issue"] = ci.reindex(issue_utc).to_numpy()
+feat["ci_mean24_at_issue"] = ci.rolling(24).mean().reindex(issue_utc).to_numpy()
 
 # Target: threshold from the training years only
 is_train = df.index < "2025-01-01"
@@ -301,6 +306,56 @@ print(classification_report(y_te, svm.predict(X_te), digits=3))
 # Linear SVM                    |	0.726 |	0.518 |	0.869 |	0.649
 # 
 
+# ---------- XGBoost ----------
+from xgboost import XGBClassifier
+
+pos_weight = (y_tr == 0).sum() / (y_tr == 1).sum()   # ~3: counts each clean hour ~3x, like class_weight="balanced"
+params = dict(max_depth=4, learning_rate=0.05, subsample=0.8, colsample_bytree=0.8,
+              scale_pos_weight=pos_weight, eval_metric="aucpr", random_state=0)
+
+# 1 Train on 2023, use 2024 to decide how many trees (stop when validation AP stops improving)
+xgb_val = XGBClassifier(n_estimators=2000, early_stopping_rounds=50, **params)
+xgb_val.fit(fit[cols], fit["y"], eval_set=[(val[cols], val["y"])], verbose=False)
+n_trees = xgb_val.best_iteration + 1
+print(f"\nXGBoost | best number of trees on 2024 validation: {n_trees} "
+      f"(val AP {average_precision_score(val['y'], xgb_val.predict_proba(val[cols])[:, 1]):.3f})")
+
+# 2 Retrain on 2023-24 with that many trees, evaluate once on 2025
+xgb = XGBClassifier(n_estimators=n_trees, **params).fit(X_tr, y_tr)
+xgb_scores = xgb.predict_proba(X_te)[:, 1]
+print(f"XGBoost test AP: {average_precision_score(y_te, xgb_scores):.3f}")
+print(classification_report(y_te, xgb.predict(X_te), digits=3))
+print(pd.Series(xgb.feature_importances_, index=cols).sort_values(ascending=False).round(3))
+
+
+
+# ---------- MLP  ----------
+from sklearn.neural_network import MLPClassifier
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+
+def make_mlp(hidden, alpha):
+    return make_pipeline(StandardScaler(),
+                         MLPClassifier(hidden_layer_sizes=hidden, alpha=alpha, max_iter=300,
+                                       learning_rate_init=1e-3, random_state=0))
+
+
+# Pick the architecture on 2024 validation (train on 2023)
+configs = [((16,), 1e-3), ((32, 16), 1e-3), ((32, 16), 1e-2), ((64, 32), 1e-2)]
+results = {}
+for hidden, alpha in configs:
+    m = make_mlp(hidden, alpha).fit(fit[cols], fit["y"])
+    results[(hidden, alpha)] = average_precision_score(val["y"], m.predict_proba(val[cols])[:, 1])
+    print(f"MLP hidden={hidden}, alpha={alpha}: val AP {results[(hidden, alpha)]:.3f}")
+best_hidden, best_alpha = max(results, key=results.get)
+
+# Retrain the best one on 2023-24, evaluate once on 2025
+mlp = make_mlp(best_hidden, best_alpha).fit(X_tr, y_tr)
+mlp_scores = mlp.predict_proba(X_te)[:, 1]
+print(f"\nMLP {best_hidden}, alpha={best_alpha} | test AP: {average_precision_score(y_te, mlp_scores):.3f}")
+print(classification_report(y_te, mlp.predict(X_te), digits=3))
+
 # ---------- Plotting ----------
 
 
@@ -308,18 +363,20 @@ ROOT = Path(__file__).resolve().parent.parent
 FIG = ROOT / "figures"
 FIG.mkdir(exist_ok=True)
 
-# name -> (scores on the test set, default predictions, tuned predictions or None)
+
 models = {
     "Decision tree": (tree.predict_proba(X_te)[:, 1], tree.predict(X_te),
                       (tree.predict_proba(X_te)[:, 1] >= best_t).astype(int)),
     "Naive Bayes": (nb_scores, nb.predict(X_te), (nb_scores >= nb_t).astype(int)),
     "Linear SVM": (svm.decision_function(X_te), svm.predict(X_te), None),
+    "XGBoost": (xgb_scores, xgb.predict(X_te), None),
+    "MLP": (mlp_scores, mlp.predict(X_te), None),
 }
 baselines = {
     "Baseline: 2 days earlier": (te["ci_lag48"] < threshold).astype(int),
     "Baseline: 1 week earlier": (te["ci_lag168"] < threshold).astype(int),
 }
-colors = dict(zip(models, ["tab:green", "tab:purple", "tab:red"]))
+colors = dict(zip(models, ["tab:green", "tab:purple", "tab:red", "tab:blue", "tab:orange"]))
 
 
 def metrics(pred):
@@ -341,7 +398,7 @@ summary.to_csv(FIG / "model_comparison.csv")
 
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5.5), gridspec_kw={"width_ratios": [1, 1.2]})
 
-# Panel 1: precision-recall curves, with each model's operating points marked
+# Panel 1 precision-recall curves, with each model's operating points marked
 for name, (scores, default, tuned) in models.items():
     p, r, _ = precision_recall_curve(y_te, scores)
     ax1.step(r, p, where="post", color=colors[name],
@@ -367,7 +424,7 @@ ax1.set_title("Precision vs. recall on 2025 test set")
 ax1.set_xlim(0, 1.02); ax1.set_ylim(0, 1.02)
 ax1.legend(fontsize=7.5, loc="upper right")
 
-# Panel 2: grouped bars for the headline metrics at the default cutoff
+# Panel 2 grouped bars for the headline metrics at the default cutoff
 names = list(models) + list(baselines)
 metric_names = ["AP", "Precision", "Recall", "F1"]
 bar_colors = [colors.get(n, "lightgray") for n in names]
