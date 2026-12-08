@@ -1,30 +1,155 @@
-# Project Proposal 1.4
+# Project Proposal 1.5
+
+##### Video Presentation Link: 
 
 ## Intro
 
-### The Goal:
+Electricity doesn't always have a fixed carbon cost. Every hour, the grid is fed by a changing mix of power sources: gas plants, nuclear, hydro, wind, solar, imports, and oil. Carbon intensity is the CO2 emitted per unit of electricity delivered, usually in grams of CO2 per kWh. It changes hour to hour because the ratio of sources changes. These changes are caused by outside factors such as changes in weather, power demand and dispatch order. By making a model that can forecast the Carbon intensity a day ahead, it allows both the grid and consumers to become proactive rather than reactive, driving down carbon emissions and stabilization costs. This makes it both beneficial for the enviroment, consumers and producers.
 
-##### Electricity doesn't always have a fixed carbon cost. Every hour, the grid is fed by a changing mix of power sources: gas plants, nuclear, hydro, wind, solar, imports, and oil. Carbon intensity is the CO2 emitted per unit of electricity delivered, usually in grams of CO2 per kWh. It changes hour to hour because the ratio of sources changes. These changes are caused by outside factors such as changes in weather, power demand and dispatch order. By making a model that can forecast the Carbon intensity a day ahead, it allows both the grid and consumers to become proactive rather than reactive, driving down carbon emissions and stabilization costs. This makes it both beneficial for the enviroment, consumers and producers.
+## Contents:
+1. [How to build and run](#how-to-build-and-run)
+2. [Goals](#goals)
+3. [Data collection](#the-data)
+4. [Data cleaning](#data-cleaning)
+5. [Features]()
+6. [Exploratory analysis]()
+7. [Models and training]()
+8. [Results]()
+9. [Limitations and failure cases]()
+10. [Future work]()
 
-**Primary goal:** At noon each day, predict New England's carbon intensity for each of the 24 hours of the next day, using only information available at forecast time, and try to beat baselines on on held-out 2025 data.
+## How to Build and Run
 
+### Quick start
+```bash
+git clone https://github.com/Max0Meara/CarbonEmissionsPredictions.git
+cd CarbonEmissionsPredictions
+make # creates .venv, installs dependencies, reproduces every figure and result using data from the repo
+make test # runs the tests
+```
+
+Two API keys were needed to aquire the data for this project. But, `make` uses the processed dataset stored at `data/processed/hourly.csv`, so no API key is needed to reproduce the results. All figures and result tables are written to `figures/`.
+
+### All commands
+| Command | What it does |
+|---|---|
+| `make` | Creates a virtual environment, installs pinned dependencies, runs `explore.py`, `classify.py`, `regress.py` |
+| `make test` | Runs the pytest tests (also runs on every push via GitHub Actions) |
+| `make data` | Re-downloads all raw data and rebuild `hourly.csv` (requires an EIA API key, see below) |
+| `make clean` | Deletes generated figures and caches (keeps the data) |
+| `make clean-all` | Also deletes the virtual environment and raw downloads |
+
+### Re-downloading the data (optional)
+1. Get a free API key at <https://www.eia.gov/opendata/register.php>.
+2. Copy `.env.example` to `.env` and paste the key: `EIA_API_KEY=your_key`. (`.env` is gitignored.)
+3. Run `make data`.
+
+### Supported environment
+- **macOS** (tested on Apple Silicon) and **Linux** (tested by GitHub Actions on Ubuntu)
+- **Python 3.13**; exact package versions are pinned in `requirements.txt`
+- On macOS, XGBoost may need OpenMP: `brew install libomp`
+- Windows is not supported directly (the Makefile uses `.venv/bin/python`). You can use WSL for linux.
+
+### Contributing
+1. Fork the repo and create a branch: `git checkout -b my-change`.
+2. Make your change and run `make test`; add a test if you change feature or target logic.
+3. If you change modeling code, run `make` and check that `figures/` still regenerates.
+4. Open a pull request describing what changed and why. The GitHub Actions check must pass.
+
+### Testing
+`make test` runs 8 tests in `tests/`:
+ 
+| Test file | What it checks |
+|---|---|
+| `test_carbon_intensity.py` | The target is computed correctly: a hand-calculated example, a zero-emission mix, and battery charging not counted as generation |
+| `test_no_leakage.py` | No feature uses future data: every value after the forecast issue time is changed, and the next day's features must not move. Also checks the cyclic hour encoding |
+| `test_processed_data.py` | The committed dataset has a complete, unique hourly index, plausible intensities (0–1,100 g/kWh), under 1% missing values, and an evening demand peak in local time |
+
+### Repository structure
+```
+├── Makefile                 # install, reproduce, test
+├── requirements.txt         # pinned dependencies
+├── data/processed/hourly.csv  # cleaned hourly dataset (committed)
+├── src/
+│   ├── fetch_eia.py         # EIA API download (monthly chunks, retries)
+│   ├── fetch_weather.py     # Open-Meteo weather download (8 cities)
+│   ├── build_dataset.py     # cleaning, carbon intensity, weighted weather -> hourly.csv
+│   ├── explore.py           # heatmap, PCA, k-means day types
+│   ├── classify.py          # clean-hour classifiers
+│   └── regress.py           # day-ahead intensity regression (main model)
+├── tests/                   # pytest suite
+├── figures/                 # all generated figures and result tables
+└── .github/workflows/tests.yml
+```
+ 
+---
+
+## Goals
+
+**Primary goal:** At noon each day, predict New England's carbon intensity (gCO₂/kWh) for **each of the 24 hours of the next day**, using only information available at that time, and beat persistence baselines on held-out 2025 data.
+ 
 **Secondary goals:**
-- Cluster the data to see if we can group "types" of days.
-- Classify whether each hour of the next day will be "clean" (below an emissions threshold).
-- Measure the practical value of the forecast (if a flexible load is scheduled in the forecast's cleanest window, how much CO2 is saved compared with a fixed schedule, and how close does it get to perfect)?
+- Find recurring "day types" in the data with clustering.
+- Classify whether each hour of the next day will be clean (below an emissions threshold), a simpler version of the forecast that maps directly onto "should I charge now?".
+ 
+A day-ahead was choosen instead of hour-ahead or month-ahead becasue hour-ahead is very trivial and the "same as last hour" is very hard to beat and too late to plan around. Monthly intensity is mostly seasonal, and weather forecasts lose their skill after about two weeks. Day-ahead is when scheduling decisions are actually made.
 
 ### The Data:
 
- To have a resonable range on this project I will be limiting this model to only predict the Carbon intensity of New England. I'm choosing New Englang because I live there but also because the region runs a variety of energy sources as it's mostly gas but with steady nuclear as a floor and hydro imports. I'm also choosing New England specifically because most data on energy supply and demand is sorted by balancing authority and New England has their own called ISONE. Additionally, the seasons in New England play a large part in the change of energy sources as during the winter, gas supplies get tight and oil plants run which gives some more variety. 
+**Weather Data**
 
- I'm specifically getting the data from the U.S. Energy Information Administration: https://www.eia.gov/electricity/gridmonitor/about. They have a helpful dashboard in which you can download the data from any given time range and choose the hourly or daily data on "Generation by Energy Source" or "Demand by Subregion". They also have their own forecasted model which includes their old forecasted data which could be useful. For weather data I will be using https://open-meteo.com/en/docs/historical-weather-api. which has data for hourly temperature, cloud coverage, windspeed, solar radiation and more. However, since the data is only in coordinate/bounding box format, I plan on averaging all of the values for each New England state to get the values to match with the energy supply and demand of the New England grid.
+Fetching the weather data involved making API calls to open-meteo from ranges 2023-01-01 to 2025-12-31 and using the latitude and longitude values for Connecticut (Hartford), Northeast MA (Boston), West/Central MA (Worcester), Southeast MA (Brockton), Maine (Portland), New Hampshire (Manchester), Rhode Island (Providence), and Vermont (Burlington) to aquire data temperature_2m, wind_speed_100m , shortwave_radiation and cloud_cover for each every hour. These were all compiles into their own respective csv files.
 
-Currently I am planning to use both websites to download the data in xlsx format and use Pandas and NumPy to format it into data the models can work with. However, both websites have API's available which I might utilize. In total I will be using time-based splits for my train and testing data. I currently plan to train on data from 2023-2024 and test on 2025. I'd like to beat the simple baselines: "same hour yesterday" and "same hour last week" to show my model is learning and utilizing the parameters I've given it correctly.
+**EIA Data**
 
- I found these other websites while searching for data sources for this project. I don't plan on using them for data but they were helpful in visually understanding the data I am working with and the models I plan to build.
-- https://www.gridstatus.io/live/isone
-- https://www.weather.gov/wrh/climate?wfo=box&tab=cliplot
+Fetching the EIA Data involved fetching the data in chunks due to their free limit of at most 5000 pages at a time. Matching the weather data, I got hourly data on eia_fuel_type, eia_region, eia_subregion and eia_interchange for each region in the time period from 2023-01-01 to 2025-12-31. Each of these sub data sets had their own information which had to be combined using the process below
 
+| Source | Dataset | Used for |
+|---|---|---|
+| [U.S. EIA Hourly Electric Grid Monitor](https://www.eia.gov/electricity/gridmonitor/about) (API v2) | Generation by energy source | Computing the target; fuel-mix features |
+| | Demand, **day-ahead demand forecast**, net generation, interchange | ISO-NE's own demand forecast as an input; data quality checks |
+| | Demand by subregion (8 load zones) | Weights for combining weather across states |
+| | Interchange with neighboring regions | Net imports feature |
+| [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api) | Hourly temperature, wind at 100 m, solar radiation, cloud cover | Weather features |
+
+**Period:** January 2023 – December 2025, hourly (26,304 hours).
+ 
+**How it's collected** (`make data`):
+- `fetch_eia.py` calls the EIA API one month at a time with automatic retries. Querying three years at once timed out because deep pagination on the EIA server gets slower with every page. Each month is cached, so a failed run resumes where it stopped.
+- `fetch_weather.py` downloads one representative city per ISO-NE load zone: Portland ME, Manchester NH, Burlington VT, Hartford CT, Providence RI, Boston, Brockton and Worcester MA.
+- All timestamps are requested in UTC so the two sources join correctly across daylight-saving changes.
+
+---
+
+## Data cleaning
+ 
+`build_dataset.py` joins everything into one table, `hourly.csv`, with one row per UTC hour. This table is included in the repo.
+
+```
+intensity (gCO₂/kWh) = Σ (generation of fuel × emission factor) ÷ total generation
+```
+
+- Emission factors (gCO₂/kWh): coal 820, gas 490, oil 740 ([World Nuclear Association](https://world-nuclear.org/information-library/energy-and-the-environment/carbon-dioxide-emissions-from-electricity) lifecycle values). Nuclear, hydro, wind, solar and storage count as zero.
+- Negative generation (batteries or pumped storage charging) is clipped to 0, since charging is consumption, not generation.
+- **Imports are not included**: the target is the intensity of power *generated in* New England.
+
+### Cleaning steps and the evidence behind them
+| Issue | Decision | Evidence |
+|---|---|---|
+| Timestamps in different formats and timezones | Convert everything to UTC; reindex to a complete hourly range so missing hours become visible | 0 hours missing from EIA. Demand peaks at 00:00 UTC (7–8 pm local), confirming the UTC alignment |
+| Coal missing in 1,925 hours, oil in 986 | **Fill with 0** (the plant wasn't running) | In those hours, the remaining fuels still add up to EIA's reported net generation (median gap 0%, max 1.2%), so nothing is actually missing |
+| Battery, pumped storage and solar+battery missing in ~16,200 hours | Fill with 0 | These categories only start appearing in late 2024: EIA added them as new fuel codes |
+| Fuel totals disagreeing with reported net generation | Set intensity to NaN when the gap exceeds **5%** | 99.98% of hours agree within 1.2%. Only 6 hours exceed 5%: two where every fuel reported zero, one 17% short, and three consecutive hours on May 31–June 1, 2025 that were 7–8% over |
+| Remaining unknowns | Left as NaN in `hourly.csv`; each analysis handles them explicitly | 9 NaN intensity hours (0.03%), 5 NaN interchange hours |
+
+### Demand-weighted weather
+Weather varies by location, so the 8 cities are combined into one New England value per variable, **weighted each hour by each zone's share of total demand**. On average the weights are Connecticut 23%, NE Massachusetts 21%, W/Central MA 14%, SE MA 12%, New Hampshire 10%, Maine 10%, Rhode Island 7%, Vermont 4%. The weather that matters for demand is the weather where people use electricity.
+ 
+*Caveat:* demand weighting is right for temperature (which drives demand) but imperfect for wind and solar (which drive supply): wind farms are concentrated in Maine, which gets a low weight.
+ 
+---
+
+EARLIER INFO BELOW
 
 ### Modeling and Features
 
@@ -46,17 +171,7 @@ Currently I am planning to use both websites to download the data in xlsx format
 
 ### Building Dataset
 
-#### Weather Data
 
-Fetching the weather data involved making API calls to open-meteo from ranges 2023-01-01 to 2025-12-31 and using the latitude and longitude values for Connecticut (Hartford), Northeast MA (Boston), West/Central MA (Worcester), Southeast MA (Brockton), Maine (Portland), New Hampshire (Manchester), Rhode Island (Providence), and Vermont (Burlington) to aquire data temperature_2m, wind_speed_100m , shortwave_radiation and cloud_cover for each every hour. These were all compiles into their own respective csv files.
-
-#### EIA Data
-
-Fetching the EIA Data involved fetching the data in chunks due to their free limit of at most 5000 pages at a time. Matching the weather data, I got hourly data on eia_fuel_type, eia_region, eia_subregion and eia_interchange for each region in the time period from 2023-01-01 to 2025-12-31. Each of these sub data sets had their own information which had to be combined using the process below
-
-#### Combining Weather and EIA Data
-
-Building the final processed dataset involved combining the weather data with each of the chunks from the EIA datasets. Since the data for the model is indexed by the date and time I choose to take a weighted average of the weather. Each EIA subregion is matched to its weather city by keyword. Every hour, each zone’s share of total demand becomes its weight, so Boston counts for more than Burlington. This produces ne_temperature_2m, ne_wind_speed_100m, ne_shortwave_radiation, and ne_cloud_cover. The EIA fuel type, demand, demand forecast and net values data is for the ISNE alone so no weighted averages are needed. The carbon intensity is calculated by: Σ(generation × emission factor) ÷ total generation as it's weighted by how much each fuel generated that hour.
 
 After combining the datasets, we are left with the following columns:
 
