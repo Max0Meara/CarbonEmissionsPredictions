@@ -1,22 +1,23 @@
-# Project Proposal 1.5
+# Predicting the Carbon Intensity of the New England Eletric Grid
+by Max O'Meara
 
 ##### Video Presentation Link: 
 
 ## Intro
 
-Electricity doesn't always have a fixed carbon cost. Every hour, the grid is fed by a changing mix of power sources: gas plants, nuclear, hydro, wind, solar, imports, and oil. Carbon intensity is the CO2 emitted per unit of electricity delivered, usually in grams of CO2 per kWh. It changes hour to hour because the ratio of sources changes. These changes are caused by outside factors such as changes in weather, power demand and dispatch order. By making a model that can forecast the Carbon intensity a day ahead, it allows both the grid and consumers to become proactive rather than reactive, driving down carbon emissions and stabilization costs. This makes it both beneficial for the enviroment, consumers and producers.
+Electricity doesn't always have a fixed carbon cost. Every hour, the grid is fed by a changing mix of power sources: gas plants, nuclear, hydro, wind, solar, imports, and oil. Carbon intensity is the CO2 emitted per unit of electricity delivered, usually in grams of CO2 per kWh. It changes hour to hour because the ratio of sources changes. These changes are caused mostly by outside factors such as changes in weather and power demand. By making a model that can forecast the Carbon intensity a day ahead, it allows both the grid and consumers to become proactive rather than reactive, driving down carbon emissions and stabilization costs. This makes it both beneficial for the enviroment, consumers and producers.
 
 ## Contents:
-1. [How to build and run](#how-to-build-and-run)
+1. [How to Build and Run](#how-to-build-and-run)
 2. [Goals](#goals)
-3. [Data collection](#the-data)
-4. [Data cleaning](#data-cleaning)
-5. [Features]()
-6. [Exploratory analysis]()
-7. [Models and training]()
-8. [Results]()
-9. [Limitations and failure cases]()
-10. [Future work]()
+3. [Data Collection](#the-data)
+4. [Data Cleaning](#data-cleaning)
+5. [Features](#features)
+6. [Exploratoration Analysis](#exploratoration-analysis)
+7. [Models and Training](#models-and-training)
+8. [Results](#results)
+9. [Limitations and Failure Cases](#limitations-and-failure-cases)
+10. [Future Work](#future-work)
 
 ## How to Build and Run
 
@@ -28,7 +29,7 @@ make # creates .venv, installs dependencies, reproduces every figure and result 
 make test # runs the tests
 ```
 
-Two API keys were needed to aquire the data for this project. But, `make` uses the processed dataset stored at `data/processed/hourly.csv`, so no API key is needed to reproduce the results. All figures and result tables are written to `figures/`.
+An API key was needed to aquire the data for this project. But, `make` uses the processed dataset stored at `data/processed/hourly.csv`, so no API key is needed to reproduce the results. All figures and result tables are written to `figures/`.
 
 ### All commands
 | Command | What it does |
@@ -78,6 +79,7 @@ Two API keys were needed to aquire the data for this project. But, `make` uses t
 │   ├── classify.py          # clean-hour classifiers
 │   └── regress.py           # day-ahead intensity regression (main model)
 ├── tests/                   # pytest suite
+├── helper/                  # data cleaning calculations
 ├── figures/                 # all generated figures and result tables
 └── .github/workflows/tests.yml
 ```
@@ -92,7 +94,7 @@ Two API keys were needed to aquire the data for this project. But, `make` uses t
 - Find recurring "day types" in the data with clustering.
 - Classify whether each hour of the next day will be clean (below an emissions threshold), a simpler version of the forecast that maps directly onto "should I charge now?".
  
-A day-ahead was choosen instead of hour-ahead or month-ahead becasue hour-ahead is very trivial and the "same as last hour" is very hard to beat and too late to plan around. Monthly intensity is mostly seasonal, and weather forecasts lose their skill after about two weeks. Day-ahead is when scheduling decisions are actually made.
+A day-ahead was choosen instead of hour-ahead or month-ahead becasue hour-ahead is very trivial and the "same as last hour" is very hard to beat and too late to plan around and monthly intensity is mostly seasonal. Day-ahead is when scheduling decisions are actually made.
 
 ### The Data:
 
@@ -106,8 +108,8 @@ Fetching the EIA Data involved fetching the data in chunks due to their free lim
 
 | Source | Dataset | Used for |
 |---|---|---|
-| [U.S. EIA Hourly Electric Grid Monitor](https://www.eia.gov/electricity/gridmonitor/about) (API v2) | Generation by energy source | Computing the target; fuel-mix features |
-| | Demand, **day-ahead demand forecast**, net generation, interchange | ISO-NE's own demand forecast as an input; data quality checks |
+| [U.S. EIA Hourly Electric Grid Monitor](https://www.eia.gov/electricity/gridmonitor/about) (API key needed) | Generation by energy source | Computing the target and fuel-mix features |
+| | Demand, **day-ahead demand forecast**, net generation, interchange | ISO-NE's own demand forecast as an input and data quality checks |
 | | Demand by subregion (8 load zones) | Weights for combining weather across states |
 | | Interchange with neighboring regions | Net imports feature |
 | [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api) | Hourly temperature, wind at 100 m, solar radiation, cloud cover | Weather features |
@@ -115,7 +117,7 @@ Fetching the EIA Data involved fetching the data in chunks due to their free lim
 **Period:** January 2023 – December 2025, hourly (26,304 hours).
  
 **How it's collected** (`make data`):
-- `fetch_eia.py` calls the EIA API one month at a time with automatic retries. Querying three years at once timed out because deep pagination on the EIA server gets slower with every page. Each month is cached, so a failed run resumes where it stopped.
+- `fetch_eia.py` calls the EIA API one month at a time with automatic retries. Querying three years at once timed out on the EIA server when I tried. Each month is cached, so a failed run resumes where it stopped.
 - `fetch_weather.py` downloads one representative city per ISO-NE load zone: Portland ME, Manchester NH, Burlington VT, Hartford CT, Providence RI, Boston, Brockton and Worcester MA.
 - All timestamps are requested in UTC so the two sources join correctly across daylight-saving changes.
 
@@ -134,10 +136,11 @@ intensity (gCO₂/kWh) = Σ (generation of fuel × emission factor) ÷ total gen
 - **Imports are not included**: the target is the intensity of power *generated in* New England.
 
 ### Cleaning steps and the evidence behind them
-| Issue | Decision | Evidence |
+| Issue | Decision | Reasoning/Evidence |
 |---|---|---|
-| Timestamps in different formats and timezones | Convert everything to UTC; reindex to a complete hourly range so missing hours become visible | 0 hours missing from EIA. Demand peaks at 00:00 UTC (7–8 pm local), confirming the UTC alignment |
-| Coal missing in 1,925 hours, oil in 986 | **Fill with 0** (the plant wasn't running) | In those hours, the remaining fuels still add up to EIA's reported net generation (median gap 0%, max 1.2%), so nothing is actually missing |
+| Timestamps in different formats and timezones | Convert everything to UTC and reindex to a complete hourly range | Demand peaks at 00:00 UTC (7–8 pm local), confirming the UTC alignment |
+| Cyclical hour and month encodings | Convert each hour to an angle: angle = 2π × hour / 24. One full day = 2π radians, the full circle, so each hour is 1/24 of the way around. We use the point’s coordinates on that circle as two features: cos(angle) and sin(angle) | Model will see hour 23 and hour 0 and not think they are 23 units apart when they are only 1 since it's a circle. |
+| Coal missing in 1,925 hours, oil in 986 | **Fill with 0** (the plant wasn't running) | In those hours, the remaining fuels still add up to EIA's reported net generation (median gap 0%, max 1.2%), so nothing is actually missing (calulated in helper/gap_and_quantity.py) |
 | Battery, pumped storage and solar+battery missing in ~16,200 hours | Fill with 0 | These categories only start appearing in late 2024: EIA added them as new fuel codes |
 | Fuel totals disagreeing with reported net generation | Set intensity to NaN when the gap exceeds **5%** | 99.98% of hours agree within 1.2%. Only 6 hours exceed 5%: two where every fuel reported zero, one 17% short, and three consecutive hours on May 31–June 1, 2025 that were 7–8% over |
 | Remaining unknowns | Left as NaN in `hourly.csv`; each analysis handles them explicitly | 9 NaN intensity hours (0.03%), 5 NaN interchange hours |
@@ -149,60 +152,32 @@ Weather varies by location, so the 8 cities are combined into one New England va
  
 ---
 
-EARLIER INFO BELOW
+## Features
 
-### Modeling and Features
+Every feature must be **known at noon on the day before the target hour**. Each row is one target hour, so one forecast produces 24 predictions.
+ 
+| Group | Feature | Known at forecast time because… |
+|---|---|---|
+| Calendar | Hour of day, month (each as sin/cos), weekend flag | Always known. The sin/cos encoding puts 11 pm next to midnight and December next to January |
+| Demand | `demand_forecast` | ISO-NE publishes it the day before |
+| Weather | Temperature, wind at 100 m, solar radiation, cloud cover | Observed values stand in for a day-ahead weather forecast (a [limitation](#limitations-and-failure-cases)) |
+| Intensity lags | Same hour 48 h earlier, same hour 168 h earlier, 24-h mean ending 48 h earlier | ≥ 48 hours old |
+| At issue time | Latest intensity at 11 am the day before, and its 24-h mean | The freshest data available when the forecast is made |
+| Fuel mix at issue time (regression only) | 24-h average shares of nuclear, gas, oil, hydro, wind; net imports | Captures slow-moving conditions like a nuclear refueling outage or an ongoing cold snap |
+ 
+**I choose 48 hours because at 24 hours all the forecast data wouldnt be complete.** For example at noon Tuesday, a forecast for Wednesday at 6 pm can't use Tuesday at 6 pm as it hasn't happened yet. The worst case (Wednesday 11 pm) needs a lag of at least 36 hours. So 48 is the smallest safe lag that lines up the same hour of day.
+ 
+**What's deliberately excluded:** same-hour generation, demand and net interchange. Carbon intensity is computed from same-hour generation, so including it would let the model calculate the answer instead of predicting it. `tests/test_no_leakage.py` enforces this too.
+ 
+The classifiers use the first five groups (14 features); the regressor also uses the fuel-mix group (21 features).
+ 
+---
 
-##### The main features I plan to use with my models are hour, day of week, holidays, temperature (heating and cooling demand), wind and solar forecasts, the grid operator's own load forecast, and lagged intensity.
+## Exploratoration analysis
 
-##### I plan to use the following model schemas and timeline:
+`explore.py` clusters the 1,090 complete days (each a 24-hour intensity curve) and visualizes them.
 
-| Task | Use | Timeline |
-|-------- | -------- | -------- |
-| Data Collection and Proposal | Fit data for models | Week 1|
-| Clustering: | Run k-means on 24-hour daily intensity curves to find trends in day "types". | Week 2 |
-| SVD: | Factor a day x hour matrix to see which few patterns explain most days. | Week 3-4 (in time for check in) |
-| Classification: | Predict whether the next day at noon will be "clean" (below an emissions threshold), comparing trees, Naive Bayes, and SVMs. | Week 5 |
-| Neural Network Regression (main model): | Predict carbon intensity directly with linear models. | Week 6-7 |
-| Neural Network Evaluation | Finalize model accuracy and output | Week 8-9 (in time for check in) |
-| Final Write Up and Visualizations | Complete project | Week 10 |
-
-## October Check In
-
-### Building Dataset
-
-
-
-After combining the datasets, we are left with the following columns:
-
-| Name | Value |
-|-------- | -------- |
-| period_utc | The hour this row covers, in UTC (6-7 pm EDT) |
-| gen_NG | Natural gas generation in MWh that hour |
-| gen_NUC | Nuclear generation |
-| gen_SUN | Solar generation |
-| gen_WAT | Hydro inside New England generation |
-| gen_OTH | Other: wood, trash-to-energy, etc |
-| gen_PS | Pumped storage hydro (negative when pumping) |
-| gen_BAT | Battery storage, discharging (negative when charging) |
-| gen_WND | Wind generation |
-| gen_OIL | Oil generation |
-| gen_SNB | Solar with integrated battery storage |
-| gen_COL | Coal |
-| net_generation | Total generation inside New England (sum the gen variables) |
-| demand | How much electricity New England actually used (per sub region but we sum it) |
-| demand_forecast | ISO-NEs day-ahead prediction of demand |
-| net_interchange | Net flow with neighbors (Negative = importing) |
-| carbon_intensity | gCO2 per kWh generated this hour |
-| ne_temperature_2m | Demand weighted New England temperature (Celcius) [a temperature metric adjusted so that regions or weather stations with higher energy consumption or higher population get more weight than sparsely populated or low-energy areas] |
-| ne_wind_speed_100m | Wind at 100 m height (km/h) |
-| ne_shortwave_radiation | Sunlight reaching the ground (W/m2) |
-| ne_cloud_cover | Percent of sky covered |
-
-### Figures
-
-
-#### Heat Map
+### Heat Map
 
 ![Heat Map](figures/k=6_figures/heatmap.png)
 
@@ -222,10 +197,10 @@ This heat map shows every hour of the three years. Date on the x-axis, hour of d
 
     4. Winter has a few outliers. On extremely cold days, natural gas pipelines prioritize home heating, gas plants run short of fuel, and oil plants come on. 
 
-- Spring is darker (cleaner); summer and fall are greener (dirtier)
+- Spring is darker (cleaner) and summer and fall are greener (dirtier)
 
 
-#### Choosing K
+### K-Means Choosing K
 
 ![Elbow](figures/k=6_figures/elbow.png)
 
@@ -234,7 +209,7 @@ This graph shows inertia (within-cluster squared error) and silhouette score (ho
 For the rest of the figures I will be choosing k = 6 given its near the pleateu of the graph.
 
 
-#### PCA Kmeans 
+### PCA Kmeans 
 
 ![clusters](figures/k=6_figures/clusters_pca.png)
 
@@ -244,8 +219,18 @@ This graph shows each day plotted by its PC1 score (overall level, 87%) and PC2 
 
 - Type 5’s points are spread across PC1 ≈ 620–1120, and its center falls in empty space between them. It’s a catch-all for extreme days, not a tight group.
 
+In an attempt to boost the amount of variance showed in the graph, I added a third access for PC3. 
 
-#### Day Types by Month
+![3D PCA](figures/k=6_figures/HTML/3d_plot.png)
+
+- From the graph we can see that PC3 only adds 2% of variance. So PC1–PC3 explain about 96%.
+
+- The graph also allows you hover over any point to see the exact date, hour, and intensity. Which makes identifying the type 5 spike days and the odd-shaped outlier days easy.
+
+This 3D graph can be accessed using the HTML code in the HTML folder after running 'make'.
+
+
+### Day Types by Month
 
 ![clusters](figures/k=6_figures/day_types_month.png)
 
@@ -260,7 +245,7 @@ This graph shows how many days of each cluster fall in each calendar month, pool
 - October has an unexpectedly large number of type 1 days (second-dirtiest) without any AC demand to explain it. A possible cause is fall nuclear refueling outages.
 
 
-#### Daily carbon-intensity profiles
+### Daily carbon-intensity profiles
 
 ![clusters](figures/k=6_figures/day_types.png)
 
@@ -273,9 +258,9 @@ This graph plots the average 24-hour curve for each cluster, with the number of 
 - Type 5 (6 days, about 415–450 g/kWh) isolates the spike days, so they no longer inflate the averages of the normal clusters.
 
 
-#### PCA loadings
+### PCA loadings
 
-![clusters](figures/k=6_figures/day_types.png)
+![clusters](figures/k=6_figures/pca_components.png)
 
 This graph shows the weight (loading) each principal component puts on each hour. A day's PC score is a weighted sum of its centered hourly values, using these loadings as the weights.
 
@@ -283,28 +268,126 @@ This graph shows the weight (loading) each principal component puts on each hour
 
 - PC2 (7%) is negative at night and positive during the day so it measures how a day's daytime-vs-night contrast differs from the average day's.
 
+## Models and Training
 
-## November Check In
+### Evaluation setup (all models)
+- **Time-based split:** train on 2023–2024, test once on 2025. No shuffling, since that would leak future information.
+- **Validation:** when a choice had to be tuned (decision threshold, number of XGBoost trees, MLP architecture), the model was trained on 2023 and the choice made on 2024, then the final model was retrained on 2023–2024.
+- **Baselines:** persistence rules that copy a known past value. Any useful model must beat these.
 
-### 3D PCA
+### Task A: clean-hour classification (`classify.py`)
+- **Label:** an hour is "clean" if its intensity is below **225 g/kWh**, the 25th percentile of the training years (computed on training data only). Clean share: 25% of training hours, 22% of test hours.
+- I specifically choose the bottom 25% of the training hours because it represents a good clearly cleaner than typical hour, with plenty of examples in the training data. Instead if I had choosen 10%, then there would not be as many days to classify as clean. The 225 g/kWh is also low enough were grid companies could schedule flexible electricity use for cleaner hours which would cut emissions and lower operating costs.
+- **Metric:** with only ~22% positive hours, accuracy is misleading (always predicting "dirty" scores 77.6%). I compare models by **average precision (AP)**, the area under the precision-recall curve. It doesn't depend on any decision threshold, it focuses on the clean class, and random guessing scores about 0.22.
+- **Models:** decision tree (depth 6, balanced class weights), Gaussian Naive Bayes, linear SVM (scaled features), XGBoost (early stopping on 2024 picked 108 trees), and a small MLP.
+- **Threshold tuning:** for the tree and Naive Bayes I also chose a cutoff on 2024 to reach 60% precision, the operating point most useful for EV charging (a few trustworthy clean hours matter more than finding all of them).
+ 
+### Task B: carbon-intensity regression, the main model (`regress.py`)
+- **Target:** hourly carbon intensity in g/kWh. **Metrics:** MAE (average error in g/kWh) and RMSE (penalizes large misses).
+- **Ridge regression** as the linear reference.
+- **MLP regressor:** 48 configurations (architectures from `(32,)` to `(128, 64, 32)`, 4 L2 penalties, 2 learning rates) × 5 random seeds = 240 training runs. Each run trains on 2023 one epoch at a time and **stops early when 2024 validation MAE stops improving**.
+- **Final model:** the best configuration (`(128, 64)`, α = 0.1, learning rate 1e-3, 2 epochs, validation MAE 16.7 ± 0.4) retrained on 2023–2024 with each of the 5 seeds; their predictions are averaged.
+ 
+---
 
-During my October check-in, it was recommended that I plot 3D PCA to show more variance so I made a 3D HTML plot. I can't embedded the file into this MD as Github does not permit it but it's listed in the figures folder in the HTML folder. Below is an image of the HTML file rendered:
-
-![3D PCA](figures/HTML/3d_plot.png)
-
-- From the graph we can see that PC3 only adds 2% of variance. So PC1–PC3 explain about 96%.
-
-- The graph also allows you hover over any point to see the exact date, hour, and intensity. Which makes identifying the type 5 spike days and the odd-shaped outlier days easy.
+## Results
 
 
-regressor
+### Clean-hour classification (2025)
+![model comparison](figures/models/comparison/model_comparison.png)
+ 
+| Model | AP | Precision | Recall | F1 |
+|---|---|---|---|---|
+| Baseline: same hour 2 days earlier | — | 0.463 | 0.473 | 0.468 |
+| Baseline: same hour 1 week earlier | — | 0.425 | 0.432 | 0.429 |
+| Decision tree | 0.596 | 0.456 | 0.853 | 0.594 |
+| Decision tree (cutoff tuned on 2024) | — | 0.561 | 0.634 | 0.595 |
+| Naive Bayes | 0.643 | 0.505 | 0.786 | 0.615 |
+| Naive Bayes (cutoff tuned on 2024) | — | 0.471 | 0.819 | 0.598 |
+| **Linear SVM** | **0.769** | 0.539 | 0.884 | 0.669 |
+| **XGBoost** | **0.768** | 0.533 | 0.867 | 0.660 |
+| MLP `(16,)` | 0.756 | 0.646 | 0.697 | 0.671 |
+ 
+Precision, recall and F1 are for the clean class at the default cutoff unless noted.
 
-justify 25%
+**What I learned from each model:**
 
-Stronger Models
+- **Every model beats both persistence baselines** at every point on the precision-recall curve, not just at one cutoff.
+- **Decision tree:** a clear improvement over persistence, but it only outputs a few distinct probabilities (one per leaf), so the precision-recall curve is a staircase and the cutoff can only be set coarsely.
+- **Naive Bayes:** ranks hours better than the tree despite violating its independence assumption (the lag features are strongly correlated). Double-counting evidence makes its probabilities overconfident but leaves the *ordering* of hours mostly intact, and AP measures ordering. However, its cutoff chosen on 2024 did *not* transfer to 2025 (precision fell from 0.60 to 0.47), because its scores shifted between years. Lesson: compare models with threshold-free metrics.
+- **Linear SVM ≈ XGBoost ≈ MLP (AP ≈ 0.76–0.77):** a straight-line decision boundary does as well as hundreds of boosted trees or a neural network, so the signal is **mostly additive**.
+- **Fresher inputs mattered more than the choice of model.** Adding the "latest value at issue time" features raised AP by +0.04 to +0.06 for the best models, while switching from SVM to XGBoost changed AP by about zero.
 
-XGBoost
 
-RNN
+### Carbon-intensity regression (2025): main result
+| Model | MAE (g/kWh) | RMSE | Bias |
+|---|---|---|---|
+| Baseline: same hour 2 days earlier | 31.5 | 44.2 | −0.6 |
+| Baseline: latest value at issue | 35.1 | 45.1 | −12.6 |
+| Ridge regression | 22.1 | 29.6 | +12.7 |
+| **MLP (5-seed ensemble)** | **18.7** | **26.5** | +5.8 |
 
-LSTM
+
+- The MLP cuts error by **41% vs. persistence** and **15% vs. ridge**. Unlike classification, the neural network clearly beats the linear model here. A likely reason: the classifier only has to decide which side of 225 g/kWh an hour falls on, a narrow low-intensity range, while the regressor must get the size right across the whole range, including nonlinear oil-driven spikes.
+- Both models **overpredict on average** (positive bias), suggesting 2025 was slightly cleaner than the features implied.
+- The "latest value at issue" baseline underpredicts (−12.6) because it copies the 11 am value, a relatively clean solar hour, to all 24 hours.
+- The 5 seeds individually score between 18.6 and 20.1 MAE. Doubling to 10 seeds gave the same result, so the remaining error comes from missing information, not training randomness.
+ 
+![full year](figures/models/regression/regression_full_year.png)
+![error by month](figures/models/regression/regression_error_month.png)
+ 
+The MLP is the most accurate model in 10 of 12 months. The exceptions are January and February, where ridge wins, and winter is the hardest season for every model. An interactive hourly version of the full year (zoom and hover) is in `figures/regression_full_year.html`
+ 
+---
+ 
+## Limitations and Failure Cases
+ 
+### The main failure: cold snaps
+![dirtiest week](figures/models/regression/regression_week.png)
+ 
+The bottom panel shows the dirtiest week of 2025 (January 20–23 cold snap):
+1. **The models miss the onset.** On January 20, intensity jumped to ~480 g/kWh while both models predicted ~250. That forecast was made at noon on January 19, before the spike began, and nothing in the features signaled it.
+2. **They catch up one day late**, with a visible step at midnight on January 21, when the issue-time features first reflect the spike (each issue-time feature is one value for all 24 target hours).
+3. **They still undershoot**, peaking around 380 (MLP) and 340 (ridge) against an actual 450–500.
+ 
+On the 8 dirtiest test days, MAE is 75.4 for the MLP and 70.6 for ridge, versus 17.4 and 21.0 on all other days. The MLP is better on normal days but **worse than ridge on extremes**: a linear model extrapolates its trend, while the MLP flattens out at the edges of what it saw in training.
+ 
+![scatter](figures/models/regression/regression_scatter.png)
+ 
+The scatter plot shows the same thing across all hours: **regression toward the mean**. Clean hours are overpredicted, dirty hours underpredicted, and hours above 400 g/kWh are predicted at only 250–420.
+ 
+### Other limitations
+- **Observed weather stands in for weather forecasts.** A deployed model would only have forecasts, so real-world error would be somewhat higher. The models missed the cold snap even with perfect knowledge of the temperature, which suggests the cause (natural gas supply constraints) isn't captured by weather alone.
+- **Imports aren't counted** in carbon intensity. New England is a net importer (`net_interchange` is mostly negative), and whether that power is Québec hydro or New York gas changes the true intensity of what consumers use.
+- **Lifecycle emission factors** are used for fossil fuels while all other sources count as zero, which mixes two accounting conventions. Using direct (combustion-only) factors throughout, or lifecycle factors for every fuel, would be more consistent.
+- **One test year.** Model rankings can shift between years: Naive Bayes scored AP 0.79 on 2024 validation but 0.64 on 2025.
+- **The MLP regressor stops after 2 epochs**: validation error is lowest after two passes over 2023, and longer training overfits patterns specific to that year. This also means the L2 penalty had no measurable effect.
+- **The classifier and regressor use different feature sets** (14 vs. 21 features).
+- **Day types aren't discrete.** The k-means clusters partition a continuum, so they should be read as a summary, not as natural categories.
+ 
+---
+ 
+## Future Work
+- **Sequence models (RNN/GRU):** learn directly from the raw hourly history instead of hand-built lag features.
+- **Real weather forecasts** (e.g. Open-Meteo's Previous Runs API) instead of observed weather, to measure true deployed accuracy.
+- **Gas-supply signals** such as natural gas prices or pipeline constraints, which could anticipate cold-snap oil use.
+- **Load-shifting evaluation:** each day, schedule a 4-hour charge in the forecast's cleanest window and measure the CO₂ saved against a fixed overnight schedule and against perfect hindsight.
+- **Include imports** in the intensity calculation using the neighboring regions' fuel mix.
+- **Adjust demand weighting** for wind and solar as wind farms are concentrated in Maine, but get a low weight.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+EARLIER INFO BELOW

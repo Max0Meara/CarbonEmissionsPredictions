@@ -1,8 +1,10 @@
 Model,AP,Precision,Recall,F1
-Decision tree,0.574,0.488,0.758,0.594
-Decision tree (tuned),,0.601,0.389,0.472
-Naive Bayes,0.633,0.533,0.738,0.619
-Naive Bayes (tuned),,0.479,0.802,0.599
-Linear SVM,0.726,0.518,0.869,0.649
-Baseline: 2 days earlier,,0.468,0.475,0.471
-Baseline: 1 week earlier,,0.432,0.438,0.435
+Decision tree,0.598,0.475,0.851,0.61
+Decision tree (tuned),,0.493,0.817,0.615
+Naive Bayes,0.643,0.505,0.786,0.615
+Naive Bayes (tuned),,0.471,0.819,0.598
+Linear SVM,0.769,0.539,0.884,0.669
+XGBoost,0.768,0.533,0.867,0.66
+MLP,0.756,0.646,0.697,0.671
+Baseline: 2 days earlier,,0.463,0.473,0.468
+Baseline: 1 week earlier,,0.425,0.432,0.429

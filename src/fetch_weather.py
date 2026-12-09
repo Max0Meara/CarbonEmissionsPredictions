@@ -7,7 +7,6 @@ URL = "https://archive-api.open-meteo.com/v1/archive"
 START, END = "2023-01-01", "2025-12-31" # time range
 VARS = ["temperature_2m", "wind_speed_100m", "shortwave_radiation", "cloud_cover"]
 OUT = Path("data/raw")
-# TODO update readme with update data sources
 
 # One representative city per ISO-NE load zone
 # Keys are keywords matched against EIA's subregion names in build_dataset.py
