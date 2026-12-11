@@ -37,7 +37,7 @@ from sklearn.preprocessing import StandardScaler
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data" / "processed" / "hourly.csv"
-FIG = ROOT / "figures"
+FIG = ROOT / "figures" / "models" / "regression"
 TZ = "America/New_York"
 TRAIN_END, FIT_END = "2025-01-01", "2024-01-01"   # train 2023-24, test 2025; validation = 2024
 

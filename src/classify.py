@@ -104,7 +104,7 @@ print(classification_report(y_te, tree.predict(X_te), digits=3))
 # Recall 0.76: it catches about three quarters of the truly clean hours.
 # Precision 0.49: when it predicts "clean," it's right about half the time.
 
-FIG = ROOT / "figures"
+FIG = ROOT / "figures" / "models" / "comparison"
 FIG.mkdir(exist_ok=True)
 
 fig, ax = plt.subplots(figsize=(6, 5))
@@ -360,7 +360,7 @@ print(classification_report(y_te, mlp.predict(X_te), digits=3))
 
 
 ROOT = Path(__file__).resolve().parent.parent
-FIG = ROOT / "figures"
+FIG = ROOT / "figures" / "models" / "comparison"
 FIG.mkdir(exist_ok=True)
 
 

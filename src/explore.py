@@ -17,9 +17,9 @@ from sklearn.metrics import silhouette_score
 import plotly.express as px
 
 ROOT = Path(__file__).resolve().parent.parent   # src/ -> project root
-FIG = ROOT / "figures"
+FIG = ROOT / "figures" / "k=6_figures"
 DATA = ROOT / "data" / "processed" / "hourly.csv"
-K = 6 # TODO choose from elbow.png and justify in the README
+K = 6 # choose from elbow.png and justify in the README
 NORMALIZE = False # True = subtract each day's mean
 
 
@@ -147,14 +147,14 @@ def three_d_PCA(X, km, complete) -> None:
 def main() -> None:
     FIG.mkdir(exist_ok=True)
     days = load_days()
-    # heatmap(days)
+    heatmap(days)
     complete = days.dropna()
     # print(f"{len(complete)} complete days of {len(days)} (dropped days with missing hours)")
     X = complete.sub(complete.mean(axis=1), axis=0) if NORMALIZE else complete
-    # elbow(X)
+    elbow(X)
     km = day_types(complete, X)
-    # cluster_scatter(X, km)
-    # print(f"figures saved to {FIG}/")
+    cluster_scatter(X, km)
+    print(f"figures saved to {FIG}/")
     three_d_PCA(X, km, complete)
 
 
