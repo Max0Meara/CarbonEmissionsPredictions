@@ -1,7 +1,7 @@
 # Predicting the Carbon Intensity of the New England Electric Grid
 by Max O'Meara
 
-##### Video Presentation Link: 
+### Video Presentation Link: https://youtu.be/zac2oZhXhFw
 
 ## Intro
 
