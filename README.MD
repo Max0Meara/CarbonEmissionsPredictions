@@ -1,4 +1,4 @@
-# Predicting the Carbon Intensity of the New England Eletric Grid
+# Predicting the Carbon Intensity of the New England Electric Grid
 by Max O'Meara
 
 ##### Video Presentation Link: 
@@ -123,7 +123,7 @@ Fetching the EIA Data involved fetching the data in chunks due to their free lim
 
 ---
 
-## Data cleaning
+## Data Cleaning
  
 `build_dataset.py` joins everything into one table, `hourly.csv`, with one row per UTC hour. This table is included in the repo.
 
@@ -168,12 +168,14 @@ Every feature must be **known at noon on the day before the target hour**. Each 
 **I choose 48 hours because at 24 hours all the forecast data wouldnt be complete.** For example at noon Tuesday, a forecast for Wednesday at 6 pm can't use Tuesday at 6 pm as it hasn't happened yet. The worst case (Wednesday 11 pm) needs a lag of at least 36 hours. So 48 is the smallest safe lag that lines up the same hour of day.
  
 **What's deliberately excluded:** same-hour generation, demand and net interchange. Carbon intensity is computed from same-hour generation, so including it would let the model calculate the answer instead of predicting it. `tests/test_no_leakage.py` enforces this too.
+
+I also did not initially start training with the "at issue time" features until after some initial testing. I go more into depth on this in the model results section.
  
 The classifiers use the first five groups (14 features); the regressor also uses the fuel-mix group (21 features).
  
 ---
 
-## Exploratoration analysis
+## Exploratoration Analysis
 
 `explore.py` clusters the 1,090 complete days (each a 24-hour intensity curve) and visualizes them.
 
@@ -316,7 +318,7 @@ Precision, recall and F1 are for the clean class at the default cutoff unless no
 - **Decision tree:** a clear improvement over persistence, but it only outputs a few distinct probabilities (one per leaf), so the precision-recall curve is a staircase and the cutoff can only be set coarsely.
 - **Naive Bayes:** ranks hours better than the tree despite violating its independence assumption (the lag features are strongly correlated). Double-counting evidence makes its probabilities overconfident but leaves the *ordering* of hours mostly intact, and AP measures ordering. However, its cutoff chosen on 2024 did *not* transfer to 2025 (precision fell from 0.60 to 0.47), because its scores shifted between years. Lesson: compare models with threshold-free metrics.
 - **Linear SVM ≈ XGBoost ≈ MLP (AP ≈ 0.76–0.77):** a straight-line decision boundary does as well as hundreds of boosted trees or a neural network, so the signal is **mostly additive**.
-- **Fresher inputs mattered more than the choice of model.** Adding the "latest value at issue time" features raised AP by +0.04 to +0.06 for the best models, while switching from SVM to XGBoost changed AP by about zero.
+- **Fresher inputs mattered more than the choice of model.** I initially did not have the "latest value at issue time" features during initial training. Adding them  raised AP by +0.04 to +0.06 for the best models, while switching from SVM to XGBoost changed AP by about zero. Showing that adding more data was more meaningful than model architecture for this task.
 
 
 ### Carbon-intensity regression (2025): main result
@@ -336,7 +338,7 @@ Precision, recall and F1 are for the clean class at the default cutoff unless no
 ![full year](figures/models/regression/regression_full_year.png)
 ![error by month](figures/models/regression/regression_error_month.png)
  
-The MLP is the most accurate model in 10 of 12 months. The exceptions are January and February, where ridge wins, and winter is the hardest season for every model. An interactive hourly version of the full year (zoom and hover) is in `figures/regression_full_year.html`
+The MLP is the most accurate model in 10 of 12 months. The exceptions are January and February, where ridge wins, and winter is the hardest season for every model. An interactive hourly version of the full year (zoom and hover) is in `figures/models/regression/regression_full_year.html`
  
 ---
  
@@ -374,20 +376,3 @@ The scatter plot shows the same thing across all hours: **regression toward the 
 - **Load-shifting evaluation:** each day, schedule a 4-hour charge in the forecast's cleanest window and measure the CO₂ saved against a fixed overnight schedule and against perfect hindsight.
 - **Include imports** in the intensity calculation using the neighboring regions' fuel mix.
 - **Adjust demand weighting** for wind and solar as wind farms are concentrated in Maine, but get a low weight.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-EARLIER INFO BELOW
