@@ -191,7 +191,7 @@ This heat map shows every hour of the three years. Date on the x-axis, hour of d
 
     - Carbon intensity measures emissions per kWh instead of total emissions. This means the day being clean or dirty comes down to what share of each hour’s power comes from fossil fuels. This is most likely caused by 4 things happening:
 
-    1. Summer demand gets filled with gas. New England uses the most electricity in summer, because of air conditioning. Nuclear (about 3.3 GW) and in-region hydro produce roughly the same amount regardless of demand, so when demand rises, gas plants cover almost all of the extra. Nuclear’s share shrinks, gas’s share grows, and intensity rises. These gas plants are also often ran with Carosine in high demand to help get the plants running faster but cause more Carbon intensity.
+    1. Summer demand gets filled with gas. New England uses the most electricity in summer, because of air conditioning. Nuclear (about 3.3 GW) and in-region hydro produce roughly the same amount regardless of demand, so when demand rises, gas plants cover almost all of the extra. Nuclear’s share shrinks, gas’s share grows, and intensity rises.
 
     2. Winter heating mostly isn’t electric. Most New England homes heat with oil or gas furnaces, so electricity demand in winter rises less than in summer. ISONE is still a summer-peaking grid, which is why winter isn’t as dirty as you might expect.
 
@@ -221,13 +221,13 @@ This graph shows each day plotted by its PC1 score (overall level, 87%) and PC2 
 
 - Type 5’s points are spread across PC1 ≈ 620–1120, and its center falls in empty space between them. It’s a catch-all for extreme days, not a tight group.
 
-In an attempt to boost the amount of variance showed in the graph, I added a third access for PC3. 
+In an attempt to boost the amount of variance showed in the graph, I added a third axis for PC3. 
 
 ![3D PCA](figures/k=6_figures/HTML/3d_plot.png)
 
 - From the graph we can see that PC3 only adds 2% of variance. So PC1–PC3 explain about 96%.
 
-- The graph also allows you hover over any point to see the exact date, hour, and intensity. Which makes identifying the type 5 spike days and the odd-shaped outlier days easy.
+- The graph also allows you hover over any point to see the exact date. Which makes identifying the type 5 spike days and the odd-shaped outlier days easy.
 
 This 3D graph can be accessed using the HTML code in the HTML folder after running 'make'.
 
@@ -339,6 +339,8 @@ Precision, recall and F1 are for the clean class at the default cutoff unless no
 ![error by month](figures/models/regression/regression_error_month.png)
  
 The MLP is the most accurate model in 10 of 12 months. The exceptions are January and February, where ridge wins, and winter is the hardest season for every model. An interactive hourly version of the full year (zoom and hover) is in `figures/models/regression/regression_full_year.html`
+
+![error by month](figures/models/regression/2025-test-year-hourly-carbon-intensity-a.png)
  
 ---
  
